@@ -305,6 +305,7 @@ class _ShellHomeState extends State<ShellHome> {
   Widget _browserScreen() {
     return BrowserScreen(
       key: _browserKey,
+      isVisible: _selectedSurface == ShellSurface.browser,
       config: widget.config,
       bridge: widget.bridge,
       signerStore: widget.signerStore,

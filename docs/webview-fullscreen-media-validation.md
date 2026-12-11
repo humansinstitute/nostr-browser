@@ -13,11 +13,16 @@ menu's `toggleFullScreen:` action controls the shell window separately.
 
 The browser explicitly allows inline WebKit media, while audio and video still
 require a user gesture. iPhone videos also require HTML `playsinline`.
-The inline option is a no-op on macOS. Android retains the pinned plugin's
-standard custom-view fullscreen callbacks; this change does not establish
-Android system-bar behavior or device validation. iOS fullscreen availability
-also depends on WebKit's device/element support and must be tested on the target
-device. A supported OS version alone is not proof of successful entry.
+The inline option is a no-op on macOS. iOS fullscreen availability depends on
+WebKit's device and element support.
+
+On Android, Chromium delivers a custom view for webpage and media fullscreen.
+The browser presents it over the existing tab and adds an **Exit webpage
+fullscreen** button. The button and Android Back ask Chromium to exit. When
+Chromium requests the exit itself, the browser removes the custom view directly.
+Focus Mode has its own **Exit Focus Mode** button. When both modes are active,
+Back exits webpage fullscreen first and a second Back restores browser controls.
+Both buttons follow the display safe area and cover a small part of the page.
 
 References: [Apple fullscreen preference](https://developer.apple.com/documentation/webkit/wkpreferences/iselementfullscreenenabled),
 [inline media](https://developer.apple.com/documentation/webkit/wkwebviewconfiguration/allowsinlinemediaplayback),
@@ -57,7 +62,7 @@ binary version/hash and OS version using generic device labels.
    webview remains usable, tabs can switch/close, and navigation works.
 5. Supply a known playable HTTPS MP4. Load metadata, press Play, verify advancing
    playback/audio, pause, and player fullscreen/exit. Repeat on iOS with inline
-   playback and on Android with the standard custom view and Back recovery.
+   playback and on Android with the native exit button and Back.
 6. In the actual WApp, repeat outer-viewer and nested-presentation fullscreen
    with iframe permissions, then direct video and YouTube. Record provider errors,
    embed URL, iframe policy and referrer behavior. A placeholder UI, native
@@ -66,3 +71,20 @@ binary version/hash and OS version using generic device labels.
 
 A source build does not update an installed/running binary. Activation and the
 interactive checklist are separate completion evidence.
+
+## Android Focus Mode regression
+
+```sh
+cd app
+flutter test test/widget_test.dart --plain-name 'Android Focus Mode has an accessible exit and consumes Back'
+```
+
+On Android, open the fixture in a tab and type a value into the video URL field.
+Enter Focus Mode, toggle it with the labelled exit button, then repeat using
+Android Back. Check that the value, active tab and page are preserved. Repeat
+with webpage fullscreen while Focus Mode is active. Exit with the native
+button, with the webpage's button, and with Android Back. In the Back case
+verify that the first Back restores Focus Mode and the second restores the
+browser controls. Rotate in fullscreen and check that the exit remains
+reachable. After exiting, use a normal page link, the address bar and tab
+switching.

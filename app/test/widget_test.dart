@@ -1474,6 +1474,57 @@ void main() {
     });
   }
 
+  testWidgets('Android Focus Mode has an accessible exit and consumes Back',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(MaterialApp(
+        home: ShellHome(
+          selfIndexDiscovery: EmptyNStackDiscovery(),
+          config: AppConfig.defaults(),
+          bridge: NativeCoreBridge(),
+          signerStore: SignerStore(),
+          onConfigChanged: (_) {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openNewBrowserTab(tester);
+      final pages = find.byType(WebViewWidget, skipOffstage: false);
+      final pageElements = tester.elementList(pages).toList();
+      final loads = [...fakeLoadedHtmlStrings];
+      final exit = find.byTooltip('Exit Focus Mode');
+
+      await tester.tap(find.byTooltip('Enter Focus Mode'));
+      await tester.pump();
+      expect(exit.hitTestable(), findsOneWidget);
+      expect(find.bySemanticsLabel('Exit Focus Mode'), findsOneWidget);
+      expect(tester.getSize(exit).shortestSide, greaterThanOrEqualTo(48));
+      await tester.tapAt(tester.getTopRight(exit) + const Offset(-7, 8));
+      await tester.pump();
+      expect(find.byTooltip('Enter Focus Mode'), findsOneWidget);
+      expect(tester.elementList(pages), orderedEquals(pageElements));
+
+      await tester.tap(find.byTooltip('Enter Focus Mode'));
+      await tester.pump();
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pump();
+      expect(exit, findsNothing);
+      expect(find.byTooltip('Enter Focus Mode'), findsOneWidget);
+      expect(tester.elementList(pages), orderedEquals(pageElements));
+      expect(activeBrowserStackIndex(tester), 1);
+      expect(fakeLoadedHtmlStrings, loads);
+      expect(await tester.binding.handlePopRoute(), isFalse);
+    } finally {
+      semantics.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('Focus Mode preserves the active browser tab and restores chrome',
       (tester) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -1515,16 +1566,14 @@ void main() {
     await tester.pump();
 
     expect(activeBrowserStackIndex(tester), 1);
-    expect(find.byTooltip('Exit Focus Mode'), findsNothing);
+    expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
     expect(find.byTooltip('Enter Focus Mode'), findsNothing);
     expect(find.byTooltip('Open menu'), findsNothing);
     expect(find.byTooltip('New tab'), findsNothing);
     expect(find.byTooltip('Profile'), findsNothing);
-    expect(find.bySemanticsLabel('Exit Focus Mode'), findsNothing);
+    expect(find.bySemanticsLabel('Exit Focus Mode'), findsOneWidget);
     expect(find.text('New Tab'), findsNothing);
     expect(fakeWebViewControllerCreationCount, controllerCountBeforeFocus);
-
-    expect(find.byKey(const ValueKey('exit-focus-mode-button')), findsNothing);
 
     await tester.dragFrom(const Offset(0, 320), const Offset(280, 0));
     await tester.pumpAndSettle();
@@ -1556,7 +1605,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Enter Focus Mode'));
     await tester.pump();
-    expect(find.byTooltip('Exit Focus Mode'), findsNothing);
+    expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

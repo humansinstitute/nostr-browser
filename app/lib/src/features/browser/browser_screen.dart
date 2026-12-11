@@ -66,6 +66,7 @@ class BrowserScreen extends StatefulWidget {
     required this.onOpenStatus,
     this.onBookmarkMenuStateChanged,
     this.onFocusModeChanged,
+    this.isVisible = true,
     this.onPrepareFipsNavigation,
     this.fipsRuntime,
     this.onLogOut,
@@ -87,6 +88,7 @@ class BrowserScreen extends StatefulWidget {
   final VoidCallback onOpenStatus;
   final ValueChanged<BrowserBookmarkMenuState>? onBookmarkMenuStateChanged;
   final ValueChanged<bool>? onFocusModeChanged;
+  final bool isVisible;
   final Future<String?> Function(String url)? onPrepareFipsNavigation;
   final FipsRuntimeService? fipsRuntime;
   final VoidCallback? onLogOut;
@@ -119,6 +121,10 @@ class BrowserScreenState extends State<BrowserScreen>
   int _addressBarHideGeneration = 0;
   bool _addressBarVisible = false;
   bool _focusMode = false;
+  ({int tabId, WebViewController controller, Widget view, VoidCallback hide})?
+      _androidFullscreen;
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static const _nip44PolicyTarget = '*';
   static const _tabClickAddressReveal = Duration(seconds: 3);
   static const _mobileChromeBreakpoint = 600.0;
@@ -195,10 +201,12 @@ class BrowserScreenState extends State<BrowserScreen>
   @override
   void didUpdateWidget(covariant BrowserScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isVisible && !widget.isVisible) _exitAndroidFullscreen();
     if (oldWidget.config.deviceNpub != widget.config.deviceNpub ||
         (oldWidget.config.hasDeviceSecret && !widget.config.hasDeviceSecret) ||
         oldWidget.config.towerUrl != widget.config.towerUrl ||
         oldWidget.config.flightDeckUrl != widget.config.flightDeckUrl) {
+      _exitAndroidFullscreen();
       for (final tab in _tabs) {
         tab.clearDiagnosticsTransition();
         tab.revokeSigningDocument();
@@ -230,6 +238,9 @@ class BrowserScreenState extends State<BrowserScreen>
 
   @override
   void dispose() {
+    final fullscreen = _androidFullscreen;
+    _androidFullscreen = null;
+    fullscreen?.hide();
     unawaited(_nstackShell?.close());
     _downloadCoordinator.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -294,42 +305,108 @@ class BrowserScreenState extends State<BrowserScreen>
 
   @override
   Widget build(BuildContext context) {
-    return FocusEdgeGestures(
-      enabled: _focusMode &&
-          !kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.android ||
-              defaultTargetPlatform == TargetPlatform.iOS),
-      onShowControls: exitFocusMode,
-      onNextTab: () => _activateAdjacentTab(1),
+    final fullscreen = _androidFullscreen;
+    final focusExitVisible = _isAndroid && _focusMode && widget.isVisible;
+    return PopScope(
+      canPop: fullscreen == null && !focusExitVisible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_androidFullscreen != null) {
+          _exitAndroidFullscreen();
+        } else if (focusExitVisible) {
+          exitFocusMode();
+        }
+      },
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!_focusMode) _buildTabBar(context),
-              Expanded(
-                child: Stack(
-                  key: const ValueKey('browser-content-viewport'),
-                  fit: StackFit.expand,
-                  children: [
-                    _buildWebViewStack(),
-                    if (!_focusMode && _addressBarVisible)
-                      Positioned(
-                        key: const ValueKey('browser-address-bar-overlay'),
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: _buildAddressBar(context),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+          Visibility(
+            visible: fullscreen == null,
+            maintainState: true,
+            child: _buildBrowserContent(context),
+          ),
+          if (fullscreen == null && focusExitVisible)
+            _fullscreenExitButton('Exit Focus Mode', exitFocusMode),
+          if (fullscreen != null) ...[
+            ColoredBox(color: Colors.black, child: fullscreen.view),
+            _fullscreenExitButton(
+              'Exit webpage fullscreen',
+              _exitAndroidFullscreen,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBrowserContent(BuildContext context) {
+    return FocusEdgeGestures(
+      enabled: _focusMode &&
+          !kIsWeb &&
+          (_isAndroid || defaultTargetPlatform == TargetPlatform.iOS),
+      onShowControls: exitFocusMode,
+      onNextTab: () => _activateAdjacentTab(1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!_focusMode) _buildTabBar(context),
+          Expanded(
+            child: Stack(
+              key: const ValueKey('browser-content-viewport'),
+              fit: StackFit.expand,
+              children: [
+                _buildWebViewStack(),
+                if (!_focusMode && _addressBarVisible)
+                  Positioned(
+                    key: const ValueKey('browser-address-bar-overlay'),
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: _buildAddressBar(context),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _fullscreenExitButton(String label, VoidCallback onPressed) {
+    return Positioned(
+      top: 0,
+      right: 0,
+      child: SafeArea(
+        left: false,
+        bottom: false,
+        minimum: const EdgeInsets.all(16),
+        child: Material(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          elevation: 2,
+          shape: const CircleBorder(),
+          child: Semantics(
+            label: label,
+            child: Tooltip(
+              message: label,
+              excludeFromSemantics: true,
+              child: IconButton(
+                constraints:
+                    const BoxConstraints.tightFor(width: 48, height: 48),
+                icon: const Icon(Icons.fullscreen_exit),
+                onPressed: onPressed,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _exitAndroidFullscreen() {
+    final fullscreen = _androidFullscreen;
+    if (fullscreen == null) return;
+    setState(() => _androidFullscreen = null);
+    fullscreen.hide();
   }
 
   Widget _buildWebViewStack() {
@@ -346,9 +423,13 @@ class BrowserScreenState extends State<BrowserScreen>
           ),
       ],
     );
-    final content = EmbeddedContentFocus(child: stack);
-    if (!_focusMode) return content;
-    return SafeArea(bottom: false, child: content);
+    return SafeArea(
+      top: _focusMode,
+      left: _focusMode,
+      right: _focusMode,
+      bottom: false,
+      child: EmbeddedContentFocus(child: stack),
+    );
   }
 
   Widget _buildTabBar(BuildContext context) => Theme(
@@ -1176,6 +1257,7 @@ class BrowserScreenState extends State<BrowserScreen>
             if (tab != null) {
               _updateNavigationState(
                   tab, () => tab.navigation.pageStarted(url));
+              if (_androidFullscreen?.tabId == id) _exitAndroidFullscreen();
               _captureDiagnosticsTransition(tab, url);
               tab.revokeSigningDocument();
             }
@@ -1206,6 +1288,32 @@ class BrowserScreenState extends State<BrowserScreen>
           onMessageReceived: (message) =>
               _tabById(id)?.graspBridge?.receive(message.message),
         );
+    }
+    final platform = controller.platform;
+    if (platform is AndroidWebViewController) {
+      unawaited(platform.setCustomWidgetCallbacks(
+        onShowCustomWidget: (view, hide) {
+          if (!mounted ||
+              !widget.isVisible ||
+              _activeTabId != id ||
+              _tabById(id)?.controller != controller ||
+              _androidFullscreen != null) {
+            hide();
+            return;
+          }
+          setState(() => _androidFullscreen = (
+                tabId: id,
+                controller: controller,
+                view: view,
+                hide: hide,
+              ));
+        },
+        onHideCustomWidget: () {
+          if (!mounted || _androidFullscreen?.controller != controller) return;
+          // Chromium already exited (for example via document.exitFullscreen).
+          setState(() => _androidFullscreen = null);
+        },
+      ));
     }
     unawaited(configureWebViewFilePicker(controller));
     return controller;
@@ -1269,7 +1377,10 @@ class BrowserScreenState extends State<BrowserScreen>
     bool persistState = true,
     String? title,
   }) {
-    if (activate && _tabs.isNotEmpty) _hideAddressBar();
+    if (activate && _tabs.isNotEmpty) {
+      _exitAndroidFullscreen();
+      _hideAddressBar();
+    }
     final id = _nextTabId++;
     late final BrowserTab tab;
     final controller = _createWebViewController(id);
@@ -1300,7 +1411,10 @@ class BrowserScreenState extends State<BrowserScreen>
     bool activate = true,
     bool persistState = true,
   }) {
-    if (activate && _tabs.isNotEmpty) _hideAddressBar();
+    if (activate && _tabs.isNotEmpty) {
+      _exitAndroidFullscreen();
+      _hideAddressBar();
+    }
     final id = _nextTabId++;
     late final BrowserTab tab;
     final controller = _createWebViewController(id);
@@ -1419,6 +1533,7 @@ class BrowserScreenState extends State<BrowserScreen>
       _notifyBookmarkMenuState();
       return;
     }
+    _exitAndroidFullscreen();
     _hideAddressBar();
     setState(() {
       _activeTabId = id;
@@ -1451,6 +1566,7 @@ class BrowserScreenState extends State<BrowserScreen>
     _nstackShellTabs.remove(id);
     final target = _tabById(id);
     if (target == null) return;
+    if (_androidFullscreen?.tabId == id) _exitAndroidFullscreen();
     if (id == _activeTabId) _hideAddressBar();
     if (_tabs.length == 1) {
       setState(() {
@@ -1551,6 +1667,7 @@ class BrowserScreenState extends State<BrowserScreen>
   }
 
   void _resetTabsToDefault({required bool persistState}) {
+    _exitAndroidFullscreen();
     final tabs = List<BrowserTab>.from(_tabs);
     for (final tab in tabs) {
       tab.dispose();
